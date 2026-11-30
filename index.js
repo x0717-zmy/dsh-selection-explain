@@ -135,14 +135,16 @@ function routePlan(ctx, config) {
 }
 
 /**
- * 决定用哪种语言解释。`auto` 看选区 + 上下文的汉字占比：
- * 技术对话通常是中文上下文里夹英文术语，这时仍然用中文解释。
+ * 决定用哪种语言解释。顺序：请求里的 override（面板上选的）→ 配置 → `auto` 时看汉字占比。
+ * 技术对话通常是中文上下文里夹英文术语，`auto` 这时仍然用中文解释。
  * @param config - 归一化后的配置。
  * @param text - 选中的文字。
  * @param context - 上下文。
+ * @param override - 请求里带的语言偏好：`en` / `zh` / `auto`，其它值忽略。
  */
-function pickLanguage(config, text, context) {
-  if (config.language === 'zh' || config.language === 'en') return config.language
+function pickLanguage(config, text, context, override) {
+  const requested = override === 'zh' || override === 'en' || override === 'auto' ? override : config.language
+  if (requested === 'zh' || requested === 'en') return requested
   const sample = `${text}${context}`
   const cjk = (sample.match(/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/gu) ?? []).length
   const dense = sample.replace(/\s+/gu, '').length
@@ -245,7 +247,7 @@ async function explain(ctx, config, payload, signal) {
     return fail('No model is configured: pick a default model in Settings → Models, or set provider and model on this plugin row.', 'explain/no-route')
   }
 
-  const language = pickLanguage(config, text, context)
+  const language = pickLanguage(config, text, context, payload.language)
   const system = language === 'zh' ? SYSTEM_ZH : SYSTEM_EN
   const trimmedContext = context.length > config.maxContextChars ? context.slice(0, config.maxContextChars) : context
   const messages = [{
@@ -263,7 +265,7 @@ async function explain(ctx, config, payload, signal) {
         : outcome.kind === 'error' || outcome.kind === 'aborted'
           ? '\n\n(The answer was interrupted; the text above is incomplete.)'
           : ''
-      const value = { explanation: `${outcome.text}${note}`, model: route }
+      const value = { explanation: `${outcome.text}${note}`, model: route, language }
       if (index > 0) value.fallback = true
       debug(`answered by ${route.provider}/${route.model} index=${String(index)} kind=${String(outcome.kind)}`)
       return { ok: true, ...value }

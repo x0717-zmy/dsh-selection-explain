@@ -20,6 +20,34 @@ window.__ModuleLoader__.load({
     const PILL = { width: 68, height: 30 }
     /** 面板宽度上限。 */
     const PANEL_WIDTH = 340
+    /** 记住面板上选过的答案语言。 */
+    const LANG_KEY = 'dsh-selection-explain:language'
+    /** 面板上的语言选项：auto = 不覆盖，交给插件配置。 */
+    const LANGS = [
+      { id: 'auto', label: 'Auto' },
+      { id: 'en', label: 'EN' },
+      { id: 'zh', label: '中文' },
+    ]
+
+    /** 读上次选的语言；存储不可用时回落 auto。 */
+    function readStoredLanguage() {
+      try {
+        const stored = window.localStorage?.getItem(LANG_KEY)
+        if (stored === 'en' || stored === 'zh' || stored === 'auto') return stored
+      } catch (_error) {
+        // 隐私模式等场景下 localStorage 会抛错，忽略。
+      }
+      return 'auto'
+    }
+
+    /** 记住语言选择（失败不影响使用）。 */
+    function storeLanguage(value) {
+      try {
+        window.localStorage?.setItem(LANG_KEY, value)
+      } catch (_error) {
+        // 同上，忽略。
+      }
+    }
 
     const TEXT = {
       en: {
@@ -187,6 +215,10 @@ window.__ModuleLoader__.load({
 .dshxsel-panel{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;display:flex;flex-direction:column;max-height:min(62vh,420px);border-radius:12px;border:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);box-shadow:0 18px 46px rgba(0,0,0,.26);color:var(--dsw-alias-label-primary);font:13px/1.62 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
 .dshxsel-head{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:.5px solid var(--dsw-alias-border-l2)}
 .dshxsel-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.dshxsel-langs{display:inline-flex;flex:none;border:.5px solid var(--dsw-alias-border-l2);border-radius:7px;overflow:hidden}
+.dshxsel-lang{cursor:pointer;border:none;background:none;padding:3px 7px;color:var(--dsw-alias-label-tertiary);font:500 11px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.dshxsel-lang:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dshxsel-lang[data-on]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-weight:600}
 .dshxsel-x{cursor:pointer;border:none;background:none;padding:2px 4px;border-radius:6px;color:var(--dsw-alias-label-tertiary);font:400 14px/1 system-ui,sans-serif}
 .dshxsel-x:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dshxsel-quote{margin:9px 11px 0;padding:6px 8px;max-height:54px;overflow:hidden;border-left:2px solid var(--dsw-alias-border-l3);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
@@ -217,6 +249,7 @@ window.__ModuleLoader__.load({
       const [answer, setAnswer] = useState('')
       const [model, setModel] = useState('')
       const [failure, setFailure] = useState('')
+      const [language, setLanguage] = useState(readStoredLanguage)
       const rootRef = useRef(null)
       const panelRef = useRef(null)
       const abortRef = useRef(null)
@@ -236,7 +269,7 @@ window.__ModuleLoader__.load({
       }, [])
 
       /** 发起一次解释；旧请求先被取消，所以连点不会串答案。 */
-      const run = useCallback((next) => {
+      const run = useCallback((next, lang) => {
         seqRef.current += 1
         const seq = seqRef.current
         abortRef.current?.abort()
@@ -248,8 +281,11 @@ window.__ModuleLoader__.load({
         setFailure('')
         setModel('')
         setTarget(null)
+        // `auto` 表示不覆盖，交给插件配置决定；其余显式指定。
+        const payload = { text: next.text, context: next.context }
+        if (lang !== undefined && lang !== 'auto') payload.language = lang
         Promise.resolve()
-          .then(() => request({ text: next.text, context: next.context }, controller.signal))
+          .then(() => request(payload, controller.signal))
           .then((result) => {
             if (seq !== seqRef.current) return
             if (result !== null && typeof result === 'object' && result.ok === true) {
@@ -257,7 +293,10 @@ window.__ModuleLoader__.load({
               const route = result.model === undefined || result.model === null
                 ? ''
                 : `${String(result.model.provider)} / ${String(result.model.model)}`
-              setModel(route === '' ? '' : result.fallback === true ? `${route} · ${tr(t, 'fallback')}` : route)
+              const used = typeof result.language === 'string' ? ` · ${result.language.toUpperCase()}` : ''
+              setModel(route === ''
+                ? used.replace(' · ', '')
+                : result.fallback === true ? `${route}${used} · ${tr(t, 'fallback')}` : `${route}${used}`)
               setPhase('ready')
               return
             }
@@ -346,7 +385,7 @@ window.__ModuleLoader__.load({
             // 保住选区：按下按钮不能把用户刚选中的文字弄丢。
             event.preventDefault()
           },
-          onClick: () => run(target),
+          onClick: () => run(target, language),
         }, tr(t, 'action')))
       }
 
@@ -368,7 +407,7 @@ window.__ModuleLoader__.load({
         feet.push(h('span', { key: 's', className: 'dshxsel-spacer' }))
         if (phase === 'error') {
           feet.push(h('button', {
-            key: 'retry', type: 'button', className: 'dshxsel-btn', onClick: () => run(panel),
+            key: 'retry', type: 'button', className: 'dshxsel-btn', onClick: () => run(panel, language),
           }, tr(t, 'retry')))
         }
         if (phase === 'ready' && answer !== '') {
@@ -385,6 +424,24 @@ window.__ModuleLoader__.load({
         }, [
           h('div', { key: 'head', className: 'dshxsel-head' }, [
             h('span', { key: 't', className: 'dshxsel-title' }, tr(t, 'title')),
+            h('div', { key: 'langs', className: 'dshxsel-langs', role: 'group', 'aria-label': 'Answer language' },
+              LANGS.map((entry) => h('button', {
+                key: entry.id,
+                type: 'button',
+                className: 'dshxsel-lang',
+                'data-on': language === entry.id ? '1' : undefined,
+                'aria-pressed': language === entry.id,
+                title: entry.id === 'auto' ? 'Follow the plugin setting' : entry.id === 'zh' ? 'Answer in Chinese' : 'Answer in English',
+                onMouseDown: (event) => {
+                  event.preventDefault()
+                },
+                onClick: () => {
+                  storeLanguage(entry.id)
+                  setLanguage(entry.id)
+                  // 面板已经开过就立刻用新语言重答一次。
+                  if (panel !== null) run(panel, entry.id)
+                },
+              }, entry.label))),
             h('button', {
               key: 'x', type: 'button', className: 'dshxsel-x', title: tr(t, 'close'), 'aria-label': tr(t, 'close'), onClick: dismiss,
             }, '×'),

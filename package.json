@@ -1,8 +1,8 @@
 {
   "name": "dsh-selection-explain",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
-  "description": "选中 DSH 回复里的任意一段文字，浮出「解释」按钮，就地弹出解释面板——不打断、不污染当前会话。",
+  "description": "Select any passage in a DSH reply and press explain: the meaning is explained in place, in the language you pick.",
   "type": "module",
   "main": "index.js",
   "license": "MIT",
