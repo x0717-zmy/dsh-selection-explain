@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "划词解释",
-    "description": "在回复里选中一段文字，按浮出的「解释」按钮，就地解释它的含义，不打断、不污染当前会话。"
+    "title": "Explain Selection",
+    "description": "Select any passage in a reply and press the floating explain button: the meaning is explained in place, without touching the conversation."
   }
 }

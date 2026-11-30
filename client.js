@@ -34,15 +34,17 @@ window.__ModuleLoader__.load({
         fallback: 'fallback',
       },
       zh: {
+        // 界面文案一律英文（按钮就是要显示 explain），所以 zh 与 en 相同；
+        // 答案用哪种语言由 Host 的 `language` 配置决定，和这里无关。
         action: 'explain',
-        title: '解释所选内容',
-        loading: '正在解释…',
-        failed: '解释失败',
-        retry: '重试',
-        copy: '复制',
-        copied: '已复制',
-        close: '关闭',
-        fallback: '已回退',
+        title: 'Explain selection',
+        loading: 'Thinking…',
+        failed: 'Could not explain this',
+        retry: 'Retry',
+        copy: 'Copy',
+        copied: 'Copied',
+        close: 'Close',
+        fallback: 'fallback',
       },
     }
 
@@ -414,7 +416,9 @@ window.__ModuleLoader__.load({
             ...(signal === undefined ? {} : { signal }),
           })
           if (!response.ok) {
-            throw new Error(response.status === 401 ? '页面会话已失效，刷新一下页面再试。' : `请求失败（HTTP ${String(response.status)}）。`)
+            throw new Error(response.status === 401
+              ? 'This page session has expired — reload the page and try again.'
+              : `Request failed (HTTP ${String(response.status)}).`)
           }
           return response.json()
         }

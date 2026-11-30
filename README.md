@@ -43,10 +43,22 @@ https://github.com/x0717-zmy/dsh-selection-explain
 | `timeoutMs` | `45000` | 单次调用超时 |
 | `maxSelectionChars` | `600` | 超过就不弹按钮 |
 | `maxContextChars` | `4000` | 送给模型的上下文截断长度 |
+| `language` | `en` | 答案语言：`en` / `zh` / `auto`（跟上下文）。**界面文案一律英文** |
 | `provider` / `model` | 跟随默认模型 | 两个都写才覆盖，否则用「设置 → 模型」里的默认模型 |
+| `routes` | 空 | 备用路由，按顺序退，见下文 |
 | `debugLog` | 空 | 给一个文件路径，Host 每次解释追加一行诊断 |
 
 想让它更"惜字"就把 `maxOutputTokens` 调到 300；模型解释代码时更啰嗦，可以调高。
+
+想让答案回到中文，加一行（不用重装，配置热生效）：
+
+```yaml
+- id: explain-selection
+  config:
+    language: zh
+```
+
+`language: auto` 则按选区 + 上下文的汉字占比自动选（阈值 15%，中文对话里解释英文术语仍是中文答）。
 
 ## 换成 GPT / 任意 OpenAI 兼容端点
 
@@ -118,9 +130,9 @@ authorization: Bearer <凭据>
 
 为了「接哪个都不掉链子」，插件做了三件事：
 
-1. **路由回退**：`provider`/`model` 优先，然后按 `routes` 顺序试，最后回落到默认模型。某条路由没配凭据、模型不存在、网关 502 —— 自动换下一条；只要有一条出了字就正常显示，面板右下角标「已回退」。
-2. **语言跟着上下文走**：中文对话里解释英文术语 → 中文回答；英文对话 → 英文回答。也可以 `language: zh` / `en` 写死。
-3. **不丢半截答案**：流的最后一步报错（限流、断连）时，已经收到的文字会带「不完整」提示返回，而不是整个失败。
+1. **路由回退**：`provider`/`model` 优先，然后按 `routes` 顺序试，最后回落到默认模型。某条路由没配凭据、模型不存在、网关 502 —— 自动换下一条；只要有一条出了字就正常显示，面板右下角标 `fallback`。
+2. **语言可切**：默认英文回答；`language: zh` 中文回答；`language: auto` 跟上下文（中文对话里解释英文术语仍是中文答）。
+3. **不丢半截答案**：流的最后一步报错（限流、断连）时，已经收到的文字会带 `incomplete` 提示返回，而不是整个失败。
 
 ```yaml
 - id: explain-selection
@@ -132,7 +144,7 @@ authorization: Bearer <凭据>
         model: claude-sonnet-4-5
       - provider: deepseek-account
         model: deepseek-flash
-    language: auto                # auto | zh | en
+    language: auto                # en（默认）| zh | auto
     maxOutputTokens: 2000
 ```
 
@@ -188,8 +200,8 @@ git tag v1.2.0 && git push origin v1.2.0
 
 - **选中后没反应**：先刷新页面（Client 半要重新加载）；确认插件在侧边栏「插件」页里是开着的。
 - **刷新也没有**：重启一次 DSH——浏览器模块的清单是进程启动时扫的。
-- **面板报「解释失败：a：…；b：…」**：那是每条路由各自的失败原因，按它去修（没凭据就存 key，模型名不对就改 `model`）。
-- **面板报「还没配置模型」**：去「设置 → 模型」选一个默认模型，或者在配置里写死 `provider` + `model`。
+- **面板报 `Explain failed — a: … | b: …`**：那是每条路由各自的失败原因，按它去修（没凭据就存 key，模型名不对就改 `model`）。
+- **面板报 `No model is configured`**：去「设置 → 模型」选一个默认模型，或者在配置里写死 `provider` + `model`。
 - **面板报鉴权失败**：页面会话过期了，刷新页面。
 - **想看到底发生了什么**：配置 `debugLog: C:\dsh-explain.log`，然后看这个文件（每次尝试的 provider/model 和结果都有一行）。
 

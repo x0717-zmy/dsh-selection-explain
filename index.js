@@ -97,7 +97,9 @@ function resolveConfig(raw) {
       if (provider !== undefined && model !== undefined) routes.push({ provider, model })
     }
   }
-  const language = config.language === 'zh' || config.language === 'en' ? config.language : 'auto'
+  const language = config.language === 'auto' || config.language === 'zh' || config.language === 'en'
+    ? config.language
+    : 'en'
   return {
     maxOutputTokens: positiveInt(config.maxOutputTokens, 800, 8000),
     timeoutMs: positiveInt(config.timeoutMs, 45000, 300000),
@@ -209,7 +211,7 @@ async function attempt(ctx, config, route, messages, system, signal) {
   const kind = finish?.kind
   const detail = finish?.failure?.message
     ?? (threw === undefined ? undefined : threw instanceof Error ? threw.message : String(threw))
-    ?? (kind === 'aborted' ? '调用被取消（超时或断开）。' : undefined)
+    ?? (kind === 'aborted' ? 'cancelled (timeout or disconnect).' : undefined)
   return {
     route,
     text: text.trim(),
@@ -227,12 +229,12 @@ async function attempt(ctx, config, route, messages, system, signal) {
  * @param signal - 请求被取消（关面板、断开）时触发的信号。
  */
 async function explain(ctx, config, payload, signal) {
-  if (payload === null || typeof payload !== 'object') return fail('请求格式不对：需要 { text, context }。', 'explain/bad-request')
+  if (payload === null || typeof payload !== 'object') return fail('Bad request: expected { text, context }.', 'explain/bad-request')
   const text = typeof payload.text === 'string' ? payload.text.trim() : ''
-  if (text === '') return fail('没有选中任何文字。', 'explain/empty-selection')
+  if (text === '') return fail('Nothing is selected.', 'explain/empty-selection')
   if (text.length > config.maxSelectionChars) {
     return fail(
-      `选中的内容太长了（${String(text.length)} 字，上限 ${String(config.maxSelectionChars)} 字）。请只选需要解释的那一小段。`,
+      `Selection is too long (${String(text.length)} chars, limit ${String(config.maxSelectionChars)}). Select just the part you need explained.`,
       'explain/selection-too-long',
     )
   }
@@ -240,7 +242,7 @@ async function explain(ctx, config, payload, signal) {
   const context = typeof payload.context === 'string' ? payload.context.trim() : ''
   const plan = routePlan(ctx, config)
   if (plan.length === 0) {
-    return fail('还没配置任何模型：请在「设置 → 模型」里选一个默认模型，或在这条插件配置里写上 provider 和 model。', 'explain/no-route')
+    return fail('No model is configured: pick a default model in Settings → Models, or set provider and model on this plugin row.', 'explain/no-route')
   }
 
   const language = pickLanguage(config, text, context)
@@ -257,21 +259,21 @@ async function explain(ctx, config, payload, signal) {
     const outcome = await attempt(ctx, config, route, messages, system, signal)
     if (outcome.text !== '') {
       const note = outcome.kind === 'max-tokens'
-        ? '\n\n（输出达到长度上限，可能不完整。）'
+        ? '\n\n(Output hit the length cap; the answer may be incomplete.)'
         : outcome.kind === 'error' || outcome.kind === 'aborted'
-          ? '\n\n（回答被中断，以上是不完整内容。）'
+          ? '\n\n(The answer was interrupted; the text above is incomplete.)'
           : ''
       const value = { explanation: `${outcome.text}${note}`, model: route }
       if (index > 0) value.fallback = true
       debug(`answered by ${route.provider}/${route.model} index=${String(index)} kind=${String(outcome.kind)}`)
       return { ok: true, ...value }
     }
-    failures.push(`${route.provider}/${route.model}：${outcome.detail ?? (outcome.kind === 'max-tokens' ? '输出被截断，没有正文' : '没有返回内容')}`)
+    failures.push(`${route.provider}/${route.model}: ${outcome.detail ?? (outcome.kind === 'max-tokens' ? 'truncated before any text' : 'returned no content')}`)
     debug(`attempt ${String(index)} failed: ${String(outcome.code)}`)
-    if (signal?.aborted) return fail('解释已取消。', 'explain/aborted')
+    if (signal?.aborted) return fail('Explain was cancelled.', 'explain/aborted')
   }
 
-  return fail(`解释失败：${failures.join('；')}`, 'explain/all-routes-failed')
+  return fail(`Explain failed — ${failures.join(' | ')}`, 'explain/all-routes-failed')
 }
 
 /**
@@ -300,7 +302,7 @@ export function apply(ctx, config) {
           return Response.json(result)
         } catch (error) {
           debug(`threw ${String(error)}`)
-          return Response.json(fail(`内部错误：${error instanceof Error ? error.message : String(error)}`))
+          return Response.json(fail(`Internal error: ${error instanceof Error ? error.message : String(error)}`))
         }
       },
     }
