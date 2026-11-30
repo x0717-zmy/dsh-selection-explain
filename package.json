@@ -1,6 +1,6 @@
 {
   "name": "dsh-selection-explain",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Select any passage in a DSH reply and press explain: the meaning is explained in place, in the language you pick.",
   "type": "module",

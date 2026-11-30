@@ -64,11 +64,14 @@ const SYSTEM_EN = [
   '5. If the context cannot settle the meaning, give the most likely reading and say what is uncertain.',
 ].join('\n')
 
-/** 中文用户消息前缀。 */
-const FRAME_ZH = '请解释下面 JSON 里 selection 在 context 中的含义。'
+/**
+ * 中文用户消息前缀。
+ * 必须点明「解释的是文字本身，不是字段名」——否则模型会去解释 selection 这个词。
+ */
+const FRAME_ZH = '下面 JSON 里，selection 是要解释的原文，context 是它所在的上下文。请解释 selection 这段文字在 context 里的含义（解释这段文字本身，不是解释字段名）。'
 
-/** 英文用户消息前缀。 */
-const FRAME_EN = 'Explain what "selection" means in "context" in the JSON below.'
+/** 英文用户消息前缀，与中文同义。 */
+const FRAME_EN = 'The JSON below has two fields: "selection" is the passage to explain, "context" is the text around it. Explain what the selection passage means in that context — explain the passage itself, not the field names.'
 
 /** 正整数读数，越界回落。 */
 function positiveInt(value, fallback, max) {
