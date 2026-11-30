@@ -1,0 +1,41 @@
+{
+  "name": "dsh-selection-explain",
+  "version": "1.0.0",
+  "private": true,
+  "description": "选中 DSH 回复里的任意一段文字，浮出「解释」按钮，就地弹出解释面板——不打断、不污染当前会话。",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/x0717-zmy/dsh-selection-explain.git"
+  },
+  "homepage": "https://github.com/x0717-zmy/dsh-selection-explain#readme",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "INSTALL.md",
+    "locale/*.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  }
+}

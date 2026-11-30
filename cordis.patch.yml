@@ -1,0 +1,21 @@
+# 划词解释：一个 bundle，两半。
+# Host 半（index.js）只做一件事：把「选中文本 + 上下文」交给模型，答案原路返回，不写任何会话事件。
+# Client 半（client.js）在 shell.overlay 里画浮动按钮和解释面板。
+#
+# config 全部可省略，省略时用代码里的默认值。
+- insert:
+    - id: explain-selection
+      name: 'dsh-selection-explain'
+      config:
+        # 解释结果的长度上限（token）。术语解释不需要长文。
+        maxOutputTokens: 800
+        # 单次解释的超时，毫秒。
+        timeoutMs: 45000
+        # 选中文本与上下文的字符上限，超出会被截断。
+        maxSelectionChars: 600
+        maxContextChars: 4000
+        # 留空则跟随「默认模型」设置（agentDefaultModel）；两者都写才会覆盖。
+        # provider: deepseek-account
+        # model: deepseek-flash
+        # 排障时打开：给一个日志路径，Host 每次解释都会追加一行。
+        # debugLog: C:\dsh-explain.log
