@@ -48,6 +48,64 @@ https://github.com/x0717-zmy/dsh-selection-explain
 
 想让它更"惜字"就把 `maxOutputTokens` 调到 300；模型解释代码时更啰嗦，可以调高。
 
+## 换成 GPT / 任意 OpenAI 兼容端点
+
+插件跟厂商无关：它只调 DSH 的 `ctx.llm.stream()`，走哪个 provider 由配置决定。所以接 OpenAI（ChatGPT）或任何 `openai-completions` 网关都是改配置，不改代码。
+
+**1）挂上多 provider 适配器**（profile patch，即 `~/.dsh/profiles/<profile>/cordis.patch.yml`）：
+
+```yaml
+- insert:
+    - id: llm-pi-ai
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+```
+
+**2）声明 provider 路由**。`apiKeyEnv` 只是**凭据引用名**，不是 key 本身——key 既不进配置文件，也不进浏览器：
+
+```yaml
+- id: llm-pi-ai
+  config:
+    providers:
+      openai:
+        apiKeyEnv: OPENAI_API_KEY
+      # 第三方 / 自建 OpenAI 兼容网关
+      my-gateway:
+        api: openai-completions
+        baseURL: https://gateway.example/v1
+        apiKeyEnv: MY_GATEWAY_KEY
+        models:
+          - id: my-model
+            contextWindow: 128000
+```
+
+**3）把 key 存进 DSH 的凭据库**。最省事是在「设置 → 模型」里粘贴；也可以走 `credentials/set`（引用名必须是合法的环境变量名，如 `OPENAI_API_KEY`）。存好之后设置立刻对下一次请求生效，不用重启。
+
+**4）选谁用 GPT**，二选一：
+
+```yaml
+# 只让「解释」用 GPT，agent 继续用 DeepSeek
+- id: explain-selection
+  config:
+    provider: openai
+    model: gpt-4o-mini
+```
+
+或者直接在「设置 → 模型」里把默认模型换成 GPT——整个 agent 跟着换，解释也自动跟着。
+
+### 实际发出的报文（本地 OpenAI 兼容端点实测）
+
+```http
+POST {baseURL}/chat/completions
+authorization: Bearer <凭据>
+{"model":"…","stream":true,
+ "messages":[{"role":"system","content":"你是一个术语解释助手…"},
+             {"role":"user","content":"请解释下面 JSON 里 selection 在 context 中的含义。\n\n{…}"}]}
+```
+
+解释文本从 SSE 增量拼回来；`max-tokens` 截断会带提示返回，不会静默丢内容。
+
+> **推理型模型注意**：会先输出 reasoning token 的模型（o 系、gpt-5 系、deepseek-reasoner 等）把 `maxOutputTokens` 调到 2000 左右，否则可能还没开始正式回答就被截断。
+
 ## 文件
 
 ```

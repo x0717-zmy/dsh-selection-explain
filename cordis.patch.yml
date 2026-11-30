@@ -15,7 +15,8 @@
         maxSelectionChars: 600
         maxContextChars: 4000
         # 留空则跟随「默认模型」设置（agentDefaultModel）；两者都写才会覆盖。
-        # provider: deepseek-account
-        # model: deepseek-flash
+        # 想只让解释走 GPT，见 README「换成 GPT / 任意 OpenAI 兼容端点」：
+        # provider: openai
+        # model: gpt-4o-mini
         # 排障时打开：给一个日志路径，Host 每次解释都会追加一行。
         # debugLog: C:\dsh-explain.log
