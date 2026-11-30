@@ -73,7 +73,7 @@ plugin.apply(ctx)
 
 check('registers a locale namespace', calls.locale.length === 1 && calls.locale[0].namespace === 'explainSelection', JSON.stringify(calls.locale.map((entry) => entry.namespace)))
 check('locale has zh and en', calls.locale[0]?.dictionaries?.zh !== undefined && calls.locale[0]?.dictionaries?.en !== undefined, JSON.stringify(Object.keys(calls.locale[0]?.dictionaries ?? {})))
-check('zh carries the button label', calls.locale[0]?.dictionaries?.zh?.action === '解释', String(calls.locale[0]?.dictionaries?.zh?.action))
+check('button label is "explain" in both locales', calls.locale[0]?.dictionaries?.zh?.action === 'explain' && calls.locale[0]?.dictionaries?.en?.action === 'explain', `${String(calls.locale[0]?.dictionaries?.zh?.action)} / ${String(calls.locale[0]?.dictionaries?.en?.action)}`)
 check('targets shell.overlay', calls.inject.length === 1 && calls.inject[0] === 'shell.overlay', JSON.stringify(calls.inject))
 check('registration name', calls.register[0]?.options?.name === 'shell.overlay', JSON.stringify(calls.register[0]?.options))
 check('registration id', calls.register[0]?.options?.id === 'explain-selection', String(calls.register[0]?.options?.id))

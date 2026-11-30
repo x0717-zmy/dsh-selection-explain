@@ -17,13 +17,13 @@ window.__ModuleLoader__.load({
     /** 超过这个长度的选区不弹按钮：那不是「名词」，是一整段话。 */
     const MAX_SELECTION = 600
     /** 浮动按钮尺寸，用于把按钮夹在视口里。 */
-    const PILL = { width: 74, height: 30 }
+    const PILL = { width: 68, height: 30 }
     /** 面板宽度上限。 */
     const PANEL_WIDTH = 340
 
     const TEXT = {
       en: {
-        action: 'Explain',
+        action: 'explain',
         title: 'Explain selection',
         loading: 'Thinking…',
         failed: 'Could not explain this',
@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
         fallback: 'fallback',
       },
       zh: {
-        action: '解释',
+        action: 'explain',
         title: '解释所选内容',
         loading: '正在解释…',
         failed: '解释失败',
@@ -179,10 +179,9 @@ window.__ModuleLoader__.load({
     /** 面板样式：只引用主题 token，深浅色都跟着走。 */
     const CSS = `
 .dshxsel-root{display:contents}
-.dshxsel-pill{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:8px;border:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-button-floating-fill);color:var(--dsw-alias-label-primary);font:500 12px/1 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer;user-select:none;-webkit-user-select:none}
+.dshxsel-pill{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border-radius:8px;border:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-button-floating-fill);color:var(--dsw-alias-label-primary);font:500 12px/1 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:.01em;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer;user-select:none;-webkit-user-select:none}
 .dshxsel-pill:hover{background:var(--dsw-alias-button-floating-hover)}
 .dshxsel-pill:active{transform:translateY(1px)}
-.dshxsel-glyph{font-size:12px;line-height:1;color:var(--dsw-alias-brand-primary)}
 .dshxsel-panel{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;display:flex;flex-direction:column;max-height:min(62vh,420px);border-radius:12px;border:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);box-shadow:0 18px 46px rgba(0,0,0,.26);color:var(--dsw-alias-label-primary);font:13px/1.62 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
 .dshxsel-head{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:.5px solid var(--dsw-alias-border-l2)}
 .dshxsel-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}
@@ -346,10 +345,7 @@ window.__ModuleLoader__.load({
             event.preventDefault()
           },
           onClick: () => run(target),
-        }, [
-          h('span', { key: 'g', className: 'dshxsel-glyph' }, '?'),
-          h('span', { key: 'l' }, tr(t, 'action')),
-        ]))
+        }, tr(t, 'action')))
       }
 
       if (panel !== null) {

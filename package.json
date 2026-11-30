@@ -1,6 +1,6 @@
 {
   "name": "dsh-selection-explain",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "选中 DSH 回复里的任意一段文字，浮出「解释」按钮，就地弹出解释面板——不打断、不污染当前会话。",
   "type": "module",
