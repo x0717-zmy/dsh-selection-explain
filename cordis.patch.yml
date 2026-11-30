@@ -18,5 +18,13 @@
         # 想只让解释走 GPT，见 README「换成 GPT / 任意 OpenAI 兼容端点」：
         # provider: openai
         # model: gpt-4o-mini
+        # 路由回退：出字为准，按顺序试；最后还会回落到默认模型。
+        # routes:
+        #   - provider: anthropic
+        #     model: claude-sonnet-4-5
+        #   - provider: deepseek-account
+        #     model: deepseek-flash
+        # 解释用什么语言：auto（跟上下文）| zh | en。
+        # language: auto
         # 排障时打开：给一个日志路径，Host 每次解释都会追加一行。
         # debugLog: C:\dsh-explain.log

@@ -106,6 +106,38 @@ authorization: Bearer <凭据>
 
 > **推理型模型注意**：会先输出 reasoning token 的模型（o 系、gpt-5 系、deepseek-reasoner 等）把 `maxOutputTokens` 调到 2000 左右，否则可能还没开始正式回答就被截断。
 
+## 全模型兼容
+
+插件不认厂商，只认「DSH 里注册了哪条路由」。所以 DSH 能接多少模型，它就能用多少：
+
+| 来源 | 怎么来 | 例子 |
+|---|---|---|
+| DeepSeek（套装自带） | 不用配 | `deepseek-account`、`deepseek-api-key` |
+| pi-ai 目录里的 provider | 挂 `dsh-llm-pi-ai` | `openai`、`anthropic`、`google`、`google-vertex`、`amazon-bedrock`、`openrouter`、`groq`、`mistral`、`cerebras`、`fireworks`、`together`、`moonshotai`（Kimi）、`minimax`、`nvidia`、`huggingface`、`azure-openai-responses`、`github-copilot`、`cloudflare-workers-ai` |
+| 任意 OpenAI 兼容网关 | `api: openai-completions` + `baseURL` | Ollama、LM Studio、vLLM、one-api / new-api、公司内网网关 |
+
+为了「接哪个都不掉链子」，插件做了三件事：
+
+1. **路由回退**：`provider`/`model` 优先，然后按 `routes` 顺序试，最后回落到默认模型。某条路由没配凭据、模型不存在、网关 502 —— 自动换下一条；只要有一条出了字就正常显示，面板右下角标「已回退」。
+2. **语言跟着上下文走**：中文对话里解释英文术语 → 中文回答；英文对话 → 英文回答。也可以 `language: zh` / `en` 写死。
+3. **不丢半截答案**：流的最后一步报错（限流、断连）时，已经收到的文字会带「不完整」提示返回，而不是整个失败。
+
+```yaml
+- id: explain-selection
+  config:
+    provider: openai
+    model: gpt-4o-mini
+    routes:                       # 出字为准，按顺序退
+      - provider: anthropic
+        model: claude-sonnet-4-5
+      - provider: deepseek-account
+        model: deepseek-flash
+    language: auto                # auto | zh | en
+    maxOutputTokens: 2000
+```
+
+每条路由用自己的 `timeoutMs`（默认 45s），所以 N 条都没人应答时，最坏要等 N×timeout。想更快失败就把 `timeoutMs` 调小。
+
 ## 文件
 
 ```
@@ -141,16 +173,17 @@ https://github.com/x0717-zmy/dsh-selection-explain
 
 - **选中后没反应**：先刷新页面（Client 半要重新加载）；确认插件在侧边栏「插件」页里是开着的。
 - **刷新也没有**：重启一次 DSH——浏览器模块的清单是进程启动时扫的。
+- **面板报「解释失败：a：…；b：…」**：那是每条路由各自的失败原因，按它去修（没凭据就存 key，模型名不对就改 `model`）。
 - **面板报「还没配置模型」**：去「设置 → 模型」选一个默认模型，或者在配置里写死 `provider` + `model`。
 - **面板报鉴权失败**：页面会话过期了，刷新页面。
-- **想看到底发生了什么**：配置 `debugLog: C:\dsh-explain.log`，然后看这个文件。
+- **想看到底发生了什么**：配置 `debugLog: C:\dsh-explain.log`，然后看这个文件（每次尝试的 provider/model 和结果都有一行）。
 
 ## 离线自测
 
 不启浏览器、不调模型，纯跑逻辑：
 
 ```
-node test/host.test.mjs     # 路由注册、流式拼装、全部失败分支、重挂载安全
+node test/host.test.mjs     # 路由注册、流式拼装、路由回退、语言选择、全部失败分支、重挂载安全
 node test/client.test.mjs   # Client 半的注册契约：槽位、locale 命名空间
 ```
 

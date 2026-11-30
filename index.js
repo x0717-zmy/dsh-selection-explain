@@ -2,13 +2,15 @@
  * 划词解释 — Host 半。
  *
  * 一个精确的 Fetch 路由（`POST /api/explain`），挂在 Connection 的 fetch 注册表上。
- * 它跟着 `/api` 通道走：先过 Host/Origin 校验，再做浏览器会话鉴权，
- * 所以只有这个页面能调，别人的网页发不出可用请求。
+ * 它跟着 `/api` 通道走：先过 Host/Origin 校验，再做浏览器会话鉴权，所以只有这个页面能调。
  *
  * 每次调用是一次独立的模型流式请求 —— 不建 Session、不写事件、不进消息历史，
  * 也就不会打断或污染当前对话。
  *
- * @module dsh-explain
+ * 跟厂商无关：走哪个 provider/model 完全由配置决定，任何注册到 DSH LLM 服务的路由
+ * （DeepSeek、OpenAI、Claude、Gemini、Kimi、本地 Ollama、任意 OpenAI 兼容网关……）都能用。
+ *
+ * @module dsh-selection-explain
  */
 
 import { appendFileSync } from 'node:fs'
@@ -38,8 +40,8 @@ export const name = 'explain-selection'
 /** 依赖的服务：模型流式调用 + 浏览器传输通道。 */
 export const inject = ['llm', 'connection']
 
-/** 解释器的指令：短、直给、贴着上下文。 */
-const SYSTEM_PROMPT = [
+/** 中文解释指令。 */
+const SYSTEM_ZH = [
   '你是一个术语解释助手。用户从一段技术对话里选中了一小段文字，想知道它在这里的确切含义。',
   '',
   '只解释被选中的内容，并且紧扣给出的上下文：',
@@ -49,6 +51,24 @@ const SYSTEM_PROMPT = [
   '4. 选中的是代码标识符、命令、参数或报错时，说明它在当前上下文里的作用，不要逐行讲解。',
   '5. 上下文不足以确定含义时，给出最可能的解释，并说明哪里不确定。',
 ].join('\n')
+
+/** 英文解释指令（与中文版逐条对应，不是逐字翻译）。 */
+const SYSTEM_EN = [
+  'You are a term explainer. The user selected a short passage inside a technical conversation and wants to know what it means there.',
+  '',
+  'Explain only the selected text, tightly bound to the given context:',
+  '1. State the answer in the first sentence: what it is, what it refers to here.',
+  '2. Then add only the background needed: why it appears here, how it relates to the rest.',
+  '3. Plain text, under 150 words. No headings, no bullets, no markdown emphasis, no restating the source, no pleasantries.',
+  '4. If the selection is a code identifier, command, flag or error message, say what it does in this context; do not walk through it line by line.',
+  '5. If the context cannot settle the meaning, give the most likely reading and say what is uncertain.',
+].join('\n')
+
+/** 中文用户消息前缀。 */
+const FRAME_ZH = '请解释下面 JSON 里 selection 在 context 中的含义。'
+
+/** 英文用户消息前缀。 */
+const FRAME_EN = 'Explain what "selection" means in "context" in the JSON below.'
 
 /** 正整数读数，越界回落。 */
 function positiveInt(value, fallback, max) {
@@ -68,30 +88,64 @@ function nonEmpty(value) {
  */
 function resolveConfig(raw) {
   const config = raw !== null && typeof raw === 'object' ? raw : {}
+  const routes = []
+  if (Array.isArray(config.routes)) {
+    for (const entry of config.routes) {
+      if (entry === null || typeof entry !== 'object') continue
+      const provider = nonEmpty(entry.provider)
+      const model = nonEmpty(entry.model)
+      if (provider !== undefined && model !== undefined) routes.push({ provider, model })
+    }
+  }
+  const language = config.language === 'zh' || config.language === 'en' ? config.language : 'auto'
   return {
-    maxOutputTokens: positiveInt(config.maxOutputTokens, 800, 4000),
+    maxOutputTokens: positiveInt(config.maxOutputTokens, 800, 8000),
     timeoutMs: positiveInt(config.timeoutMs, 45000, 300000),
     maxSelectionChars: positiveInt(config.maxSelectionChars, 600, 4000),
     maxContextChars: positiveInt(config.maxContextChars, 4000, 12000),
     provider: nonEmpty(config.provider),
     model: nonEmpty(config.model),
+    routes,
+    language,
   }
 }
 
 /**
- * 这次调用走哪个 provider/model：显式配置优先，否则跟随「默认模型」设置。
+ * 排一条「尝试顺序」：显式指定的 → `routes` 里列的 → 默认模型。
+ * 任何一条出了字就用它，所以某个 provider 没配凭据 / 不存在也不会让按钮失灵。
  * @param ctx - 插件上下文。
  * @param config - 归一化后的配置。
  */
-function resolveRoute(ctx, config) {
-  if (config.provider !== undefined && config.model !== undefined) {
-    return { provider: config.provider, model: config.model }
+function routePlan(ctx, config) {
+  const plan = []
+  const push = (entry) => {
+    if (entry === null || entry === undefined) return
+    const provider = nonEmpty(entry.provider)
+    const model = nonEmpty(entry.model)
+    if (provider === undefined || model === undefined) return
+    if (plan.some((route) => route.provider === provider && route.model === model)) return
+    plan.push({ provider, model })
   }
-  const current = ctx.get('agentDefaultModel')?.currentSelection?.()
-  if (current !== undefined && typeof current.provider === 'string' && typeof current.model === 'string') {
-    return { provider: current.provider, model: current.model }
-  }
-  return undefined
+  push({ provider: config.provider, model: config.model })
+  for (const route of config.routes) push(route)
+  push(ctx.get('agentDefaultModel')?.currentSelection?.())
+  return plan
+}
+
+/**
+ * 决定用哪种语言解释。`auto` 看选区 + 上下文的汉字占比：
+ * 技术对话通常是中文上下文里夹英文术语，这时仍然用中文解释。
+ * @param config - 归一化后的配置。
+ * @param text - 选中的文字。
+ * @param context - 上下文。
+ */
+function pickLanguage(config, text, context) {
+  if (config.language === 'zh' || config.language === 'en') return config.language
+  const sample = `${text}${context}`
+  const cjk = (sample.match(/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/gu) ?? []).length
+  const dense = sample.replace(/\s+/gu, '').length
+  if (dense === 0) return 'zh'
+  return cjk / dense > 0.15 ? 'zh' : 'en'
 }
 
 /**
@@ -99,10 +153,11 @@ function resolveRoute(ctx, config) {
  * 用 JSON 承载：正文里的引号、换行、分隔符没办法伪装成指令。
  * @param text - 选中的文字。
  * @param context - 含这段文字的更宽片段。
+ * @param language - `zh` 或 `en`。
  */
-function framePrompt(text, context) {
+function framePrompt(text, context, language) {
   return [
-    '请解释下面 JSON 里 selection 在 context 中的含义。',
+    language === 'zh' ? FRAME_ZH : FRAME_EN,
     '',
     JSON.stringify({ selection: text, context }, null, 2),
   ].join('\n')
@@ -114,7 +169,58 @@ function fail(message, code) {
 }
 
 /**
- * 一次解释：流式读完全部增量，只留可见文本。
+ * 对一条路由做一次尝试：流式读完，只留可见文本。
+ * 无论成功失败都返回结构化结果、不抛错 —— 上层拿它决定要不要换下一条路由。
+ * @param ctx - 提供 llm 服务的上下文。
+ * @param config - 归一化后的配置。
+ * @param route - `{ provider, model }`。
+ * @param messages - 用户消息数组。
+ * @param system - 系统指令。
+ * @param signal - 取消信号。
+ */
+async function attempt(ctx, config, route, messages, system, signal) {
+  const timer = new AbortController()
+  const timeout = setTimeout(() => {
+    timer.abort(new Error('timeout'))
+  }, config.timeoutMs)
+  const combined = signal === undefined ? timer.signal : AbortSignal.any([signal, timer.signal])
+
+  let text = ''
+  let finish
+  let threw
+  try {
+    for await (const chunk of ctx.llm.stream({
+      provider: route.provider,
+      model: route.model,
+      messages,
+      system,
+      maxTokens: config.maxOutputTokens,
+      signal: combined,
+    })) {
+      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+      else if (chunk?.type === 'finish') finish = chunk.reason
+    }
+  } catch (error) {
+    threw = error
+  } finally {
+    clearTimeout(timeout)
+  }
+
+  const kind = finish?.kind
+  const detail = finish?.failure?.message
+    ?? (threw === undefined ? undefined : threw instanceof Error ? threw.message : String(threw))
+    ?? (kind === 'aborted' ? '调用被取消（超时或断开）。' : undefined)
+  return {
+    route,
+    text: text.trim(),
+    kind,
+    code: finish?.failure?.code ?? (threw === undefined ? kind : 'explain/throw'),
+    detail,
+  }
+}
+
+/**
+ * 一次解释：按尝试顺序逐条路由调用，第一条出字的就是答案。
  * @param ctx - 提供 llm 服务的上下文。
  * @param config - 归一化后的配置。
  * @param payload - 浏览器传来的 `{ text, context }`。
@@ -132,55 +238,40 @@ async function explain(ctx, config, payload, signal) {
   }
 
   const context = typeof payload.context === 'string' ? payload.context.trim() : ''
-  const route = resolveRoute(ctx, config)
-  if (route === undefined) {
-    return fail('还没配置模型：请在「设置 → 模型」里选一个默认模型，或在这条插件配置里写上 provider 和 model。', 'explain/no-route')
+  const plan = routePlan(ctx, config)
+  if (plan.length === 0) {
+    return fail('还没配置任何模型：请在「设置 → 模型」里选一个默认模型，或在这条插件配置里写上 provider 和 model。', 'explain/no-route')
   }
 
+  const language = pickLanguage(config, text, context)
+  const system = language === 'zh' ? SYSTEM_ZH : SYSTEM_EN
   const trimmedContext = context.length > config.maxContextChars ? context.slice(0, config.maxContextChars) : context
   const messages = [{
     role: 'user',
-    content: [{ type: 'text', text: framePrompt(text, trimmedContext) }],
+    content: [{ type: 'text', text: framePrompt(text, trimmedContext, language) }],
   }]
 
-  const timer = new AbortController()
-  const timeout = setTimeout(() => {
-    timer.abort(new Error('timeout'))
-  }, config.timeoutMs)
-  const combined = signal === undefined ? timer.signal : AbortSignal.any([signal, timer.signal])
-
-  let answer = ''
-  let finish
-  try {
-    for await (const chunk of ctx.llm.stream({
-      provider: route.provider,
-      model: route.model,
-      messages,
-      system: SYSTEM_PROMPT,
-      maxTokens: config.maxOutputTokens,
-      signal: combined,
-    })) {
-      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') answer += chunk.text
-      else if (chunk?.type === 'finish') finish = chunk.reason
+  const failures = []
+  for (const [index, route] of plan.entries()) {
+    debug(`attempt ${String(index)} ${route.provider}/${route.model}`)
+    const outcome = await attempt(ctx, config, route, messages, system, signal)
+    if (outcome.text !== '') {
+      const note = outcome.kind === 'max-tokens'
+        ? '\n\n（输出达到长度上限，可能不完整。）'
+        : outcome.kind === 'error' || outcome.kind === 'aborted'
+          ? '\n\n（回答被中断，以上是不完整内容。）'
+          : ''
+      const value = { explanation: `${outcome.text}${note}`, model: route }
+      if (index > 0) value.fallback = true
+      debug(`answered by ${route.provider}/${route.model} index=${String(index)} kind=${String(outcome.kind)}`)
+      return { ok: true, ...value }
     }
-  } catch (error) {
-    return fail(`解释失败：${error instanceof Error ? error.message : String(error)}`)
-  } finally {
-    clearTimeout(timeout)
+    failures.push(`${route.provider}/${route.model}：${outcome.detail ?? (outcome.kind === 'max-tokens' ? '输出被截断，没有正文' : '没有返回内容')}`)
+    debug(`attempt ${String(index)} failed: ${String(outcome.code)}`)
+    if (signal?.aborted) return fail('解释已取消。', 'explain/aborted')
   }
 
-  const kind = finish?.kind
-  if (kind === 'error' || kind === 'aborted') {
-    const detail = finish?.failure?.message ?? (kind === 'aborted' ? '调用被取消（超时或断开）。' : '模型返回错误。')
-    return fail(`解释失败：${String(detail)}`, `explain/${String(finish?.failure?.code ?? kind)}`)
-  }
-
-  const explanation = answer.trim()
-  if (explanation === '') {
-    return fail(kind === 'max-tokens' ? '模型只输出到上限就被截断了，没拿到内容。' : '模型没有给出任何内容。', 'explain/empty-answer')
-  }
-  const body = kind === 'max-tokens' ? `${explanation}\n\n（输出达到长度上限，可能不完整。）` : explanation
-  return { ok: true, explanation: body, model: route }
+  return fail(`解释失败：${failures.join('；')}`, 'explain/all-routes-failed')
 }
 
 /**
@@ -223,5 +314,5 @@ export function apply(ctx, config) {
       debug(`register refused: ${error instanceof Error ? error.message : String(error)}`)
       return () => {}
     }
-  }, 'dsh-explain: /api/explain route')
+  }, 'dsh-selection-explain: /api/explain route')
 }

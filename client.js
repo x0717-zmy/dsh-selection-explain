@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
         copy: 'Copy',
         copied: 'Copied',
         close: 'Close',
+        fallback: 'fallback',
       },
       zh: {
         action: '解释',
@@ -41,6 +42,7 @@ window.__ModuleLoader__.load({
         copy: '复制',
         copied: '已复制',
         close: '关闭',
+        fallback: '已回退',
       },
     }
 
@@ -251,7 +253,10 @@ window.__ModuleLoader__.load({
             if (seq !== seqRef.current) return
             if (result !== null && typeof result === 'object' && result.ok === true) {
               setAnswer(typeof result.explanation === 'string' ? result.explanation : '')
-              setModel(result.model === undefined || result.model === null ? '' : `${String(result.model.provider)} / ${String(result.model.model)}`)
+              const route = result.model === undefined || result.model === null
+                ? ''
+                : `${String(result.model.provider)} / ${String(result.model.model)}`
+              setModel(route === '' ? '' : result.fallback === true ? `${route} · ${tr(t, 'fallback')}` : route)
               setPhase('ready')
               return
             }
